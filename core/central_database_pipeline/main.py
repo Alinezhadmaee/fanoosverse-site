@@ -41,7 +41,6 @@ from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Iterator
-
 # Ensure both central_database_pipeline/ and central_database_pipeline/scraper/ are importable
 PIPELINE_DIR = Path(__file__).resolve().parent
 SCRAPER_DIR = PIPELINE_DIR / "scraper"
@@ -59,13 +58,15 @@ from prompt_manager import PROMPTS_JSONL_PATH, init_prompts_jsonl
 from schema import JobAd
 from supervisor.supervisor_agent import supervise_extraction, supervise_normalization
 
+
 logger = logging.getLogger("fanoos.main")
+from dotenv import load_dotenv
+load_dotenv(dotenv_path=r"path/to/.env")
+import os
 
 
-# =====================================================================
+ 
 # Single-Ad End-to-End Execution Engine
-# =====================================================================
-
 def process_single_job_ad(
     raw_ad: Any,
     store: FanoosDataStore,
@@ -106,11 +107,10 @@ def process_single_job_ad(
         )
 
     enriched_text = build_enriched_ad_text(raw_ad)
-    logger.info("▶️ [Ad: %s] Starting single-ad pipeline (platform=%s)...", doc_id, collector)
+    logger.info("  [Ad: %s] Starting single-ad pipeline (platform=%s)...", doc_id, collector)
 
-    # =================================================================
+ 
     # STAGE 1: Extraction <-> Supervisor Feedback Loop
-    # =================================================================
     approved_extracted_ad: JobAd | None = None
     prev_extract_dict: dict | None = None
     extract_criteria: list[str] = []
@@ -144,7 +144,7 @@ def process_single_job_ad(
         if sup_decision.is_approved:
             approved_extracted_ad = candidate_ad
             store.save_stage1_processed(approved_extracted_ad)
-            logger.info("   ✅ [Ad: %s] Stage-1 Extraction APPROVED on Round %d.", doc_id, round_num)
+            logger.info("     [Ad: %s] Stage-1 Extraction APPROVED on Round %d.", doc_id, round_num)
             break
         else:
             extract_criteria = [sup_decision.rejection_reason]
@@ -153,7 +153,7 @@ def process_single_job_ad(
     # If Stage 1 failed after all rounds, record as dropped and stop processing this ad
     if approved_extracted_ad is None:
         logger.error(
-            "   ❌ [Ad: %s] Dropped at Stage-1 (Extraction) after %d rounds.",
+            "     [Ad: %s] Dropped at Stage-1 (Extraction) after %d rounds.",
             doc_id,
             max_rounds,
         )
@@ -169,9 +169,9 @@ def process_single_job_ad(
         )
         return "dropped_extraction"
 
-    # =================================================================
+ 
     # STAGE 2: Normalization <-> Supervisor Feedback Loop
-    # =================================================================
+ 
     approved_normalized_ad: JobAd | None = None
     prev_normalized_ad: JobAd | None = None
     norm_criteria: list[str] = []
@@ -200,7 +200,7 @@ def process_single_job_ad(
         sup_norm_decision = supervise_normalization(approved_extracted_ad, norm_candidate)
         if sup_norm_decision.is_approved:
             approved_normalized_ad = norm_candidate
-            logger.info("   ✅ [Ad: %s] Stage-2 Normalization APPROVED on Round %d.", doc_id, round_num)
+            logger.info("     [Ad: %s] Stage-2 Normalization APPROVED on Round %d.", doc_id, round_num)
             break
         else:
             norm_criteria = [sup_norm_decision.rejection_reason]
@@ -208,7 +208,7 @@ def process_single_job_ad(
     # If Stage 2 failed after all rounds, record as dropped
     if approved_normalized_ad is None:
         logger.error(
-            "   ❌ [Ad: %s] Dropped at Stage-2 (Normalization) after %d rounds.",
+            "     [Ad: %s] Dropped at Stage-2 (Normalization) after %d rounds.",
             doc_id,
             max_rounds,
         )
@@ -226,25 +226,23 @@ def process_single_job_ad(
         )
         return "dropped_normalization"
 
-    # =================================================================
+ 
     # STAGE 3: Save to PostgreSQL + `normalized_records.jsonl`
-    # =================================================================
+ 
     store.save_final_normalized(
         job_ad=approved_normalized_ad,
         source_url=source_url,
         is_expired=is_expired,
     )
     logger.info(
-        "🎉 [Ad: %s] Pipeline COMPLETE -> Saved to PostgreSQL & normalized_records.jsonl!",
+        "  [Ad: %s] Pipeline COMPLETE -> Saved to PostgreSQL & normalized_records.jsonl!",
         doc_id,
     )
     return "completed"
 
 
-# =====================================================================
+ 
 # CLI Helpers & Entrypoint
-# =====================================================================
-
 def _iter_jsonl_records(path: Path) -> Iterator[dict[str, Any]]:
     """Yields parsed JSON objects one by one from a JSONL file."""
     with path.open("r", encoding="utf-8") as f:
@@ -343,9 +341,8 @@ def main() -> int:
         init_prompts_jsonl(PROMPTS_JSONL_PATH)
         logger.info("Initialized default prompts in %s", PROMPTS_JSONL_PATH)
 
-    # -----------------------------------------------------------------
+     
     # Mode A: Offline JSONL Input Mode (--input-jsonl)
-    # -----------------------------------------------------------------
     if args.input_jsonl is not None:
         if not args.input_jsonl.exists():
             logger.error("Input JSONL file not found: %s", args.input_jsonl)
@@ -369,9 +366,8 @@ def main() -> int:
         _print_summary(metrics, start_time, args.data_dir)
         return 0
 
-    # -----------------------------------------------------------------
+     
     # Mode B: Live Scraper + End-to-End Pipeline Mode
-    # -----------------------------------------------------------------
     from scraper.scraper_service import ScraperService 
 
     with ScraperService() as scraper:
@@ -401,13 +397,20 @@ def main() -> int:
         try:
             processed_ads = 0
             lease_attempts = 0
-            max_lease_attempts = max(args.limit * 3, args.limit + 5)
+            max_lease_attempts = max(args.limit * 25, 50)
 
             while processed_ads < args.limit and lease_attempts < max_lease_attempts:
-                stats_by_status = scraper.ledger.get_ledger_stats()["by_status"]
-                eligible = stats_by_status.get("PENDING", 0) + stats_by_status.get("FAILED_RETRYABLE", 0)
+                # Check if this specific platform (or global ledger) still has eligible URLs
+                ledger_stats = scraper.ledger.get_ledger_stats()
+                if args.platform:
+                    plat_stats = ledger_stats.get("by_platform", {}).get(args.platform, {})
+                    eligible = plat_stats.get("PENDING", 0) + plat_stats.get("FAILED_RETRYABLE", 0)
+                else:
+                    by_status = ledger_stats.get("by_status", {})
+                    eligible = by_status.get("PENDING", 0) + by_status.get("FAILED_RETRYABLE", 0)
+
                 if eligible == 0 and scraper.ledger.reclaim_expired_leases() == 0:
-                    logger.info("No more PENDING or retryable job URLs in scraper_ledger.db.")
+                    logger.info("No more PENDING or retryable job URLs for platform=%s.", args.platform or "ALL")
                     break
 
                 lease_attempts += 1

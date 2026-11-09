@@ -37,10 +37,8 @@ except ImportError:
     logger = logging.getLogger("url_seeder")
 
 
-# =====================================================================
+ 
 # Module Constants
-# =====================================================================
-
 SCRAPER_ROOT_DIR = Path(__file__).resolve().parent
 
 # Non-job paths commonly matched by broad <a> selectors that must be ignored
@@ -59,10 +57,8 @@ IGNORED_PATH_SEGMENTS = (
 )
 
 
-# =====================================================================
+ 
 # Core URL Discovery & Seeder Engine
-# =====================================================================
-
 class URLSeeder:
     """
     Crawls platform discovery and pagination listing pages, extracts job advertisement URLs
@@ -106,10 +102,8 @@ class URLSeeder:
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         self.close()
 
-    # =================================================================
+     
     # Public Seeding Entrypoints
-    # =================================================================
-
     def seed_platform(
         self,
         platform_name: str,
@@ -202,10 +196,8 @@ class URLSeeder:
 
         return results
 
-    # =================================================================
+     
     # Internal Crawl & Link Extraction Logic
-    # =================================================================
-
     def _crawl_seed_url(
         self,
         platform: str,
@@ -438,9 +430,9 @@ class URLSeeder:
         return None
 
 
-# =====================================================================
+ 
 # Standalone Verification Suite
-# =====================================================================
+ 
 
 if __name__ == "__main__":
     print("\n--- RUNNING URL_SEEDER.PY VERIFICATION SUITE ---\n")
@@ -464,7 +456,7 @@ if __name__ == "__main__":
         assert p3 == "https://jobinja.ir/jobs/latest?q=python&page=2"
         assert p4 == "https://iranestekhdam.ir/category/ai-jobs/page/2/"
         print(
-            f"✅ Test 1 (Pagination Builder) :\n"
+            f"  Test 1 (Pagination Builder) :\n"
             f"   -> Jobinja Page 3       : {p2}\n"
             f"   -> Existing Query Page 2: {p3}\n"
             f"   -> IranEstekhdam Page 2 : {p4}"
@@ -493,12 +485,12 @@ if __name__ == "__main__":
             "https://jobinja.ir/companies/fanoos/jobs/ai-eng-1",
             "https://jobinja.ir/companies/fanoos/jobs/ai-eng-2",
         ]
-        print(f"✅ Test 2 (CSS Link Extractor) : Extracted {len(extracted_css)} clean, ordered URLs.")
+        print(f"  Test 2 (CSS Link Extractor) : Extracted {len(extracted_css)} clean, ordered URLs.")
 
         # 3. Test Ledger Registration Integration
         reg_stats = ledger.register_urls(platform="jobinja", urls=extracted_css)
         assert reg_stats["inserted_new"] == 2
-        print(f"✅ Test 3 (Ledger Integration) : {reg_stats}\n")
+        print(f"  Test 3 (Ledger Integration) : {reg_stats}\n")
 
     # Clean up temporary SQLite database files
     for suffix in ("", "-wal", "-shm"):

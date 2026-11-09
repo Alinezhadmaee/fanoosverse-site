@@ -31,9 +31,9 @@ except ImportError:
     logger = logging.getLogger("state_ledger")
 
 
-# =====================================================================
+  
 # Default Paths & SQLite Schema Definitions
-# =====================================================================
+  
 
 SCRAPER_ROOT_DIR = Path(__file__).resolve().parent
 DEFAULT_LEDGER_DB_PATH = SCRAPER_ROOT_DIR / "scraper_ledger.db"
@@ -60,10 +60,8 @@ CREATE_INDEXES_SQL = [
 ]
 
 
-# =====================================================================
+  
 # Core SQLite State Ledger
-# =====================================================================
-
 class StateLedger:
     """
     ACID-compliant SQLite state manager for URL discovery deduplication,
@@ -89,10 +87,8 @@ class StateLedger:
             f"lease_timeout={self.lease_timeout_seconds}s, max_retries={self.max_retries})."
         )
 
-    # =================================================================
+      
     # Connection & Transaction Management
-    # =================================================================
-
     @contextmanager
     def _get_connection(self, immediate: bool = False) -> Generator[sqlite3.Connection, None, None]:
         """
@@ -137,9 +133,9 @@ class StateLedger:
                 conn.execute(idx_sql)
         logger.debug(f"Verified SQLite schema and indexes in '{self.db_path}'.")
 
-    # =================================================================
+      
     # 1. URL Seeding & Deduplication (Used by url_seeder.py)
-    # =================================================================
+      
 
     def register_urls(self, platform: str, urls: Iterable[str]) -> Dict[str, int]:
         """
@@ -208,10 +204,8 @@ class StateLedger:
             "invalid_urls": invalid_count,
         }
 
-    # =================================================================
+      
     # 2. Stalled Lease Reclamation & Atomic Single-Item Leasing
-    # =================================================================
-
     def reclaim_expired_leases(self) -> int:
         """
         Sweeps jobs stuck in `LEASED` status past their `leased_until` timestamp.
@@ -336,10 +330,8 @@ class StateLedger:
         )
         return record
 
-    # =================================================================
+      
     # 3. Transactional Lifecycle Updates (ACK / NACK / REJECT)
-    # =================================================================
-
     def ack_job(self, job_id: str) -> bool:
         """
         Marks a leased job as `COMPLETED` and clears its lease timer.
@@ -448,9 +440,9 @@ class StateLedger:
             logger.warning(f"[job_id={job_id}] reject_preflight_job called on unknown job_id.")
         return updated
 
-    # =================================================================
+      
     # 4. Query & Telemetry Helpers
-    # =================================================================
+      
 
     def get_job(self, job_id: str) -> Optional[LedgerJobRecord]:
         """Retrieves the current ledger state for a specific `job_id`."""
@@ -510,10 +502,8 @@ class StateLedger:
         )
 
 
-# =====================================================================
+  
 # Standalone Verification Suite
-# =====================================================================
-
 if __name__ == "__main__":
     print("\n--- RUNNING STATE_LEDGER.PY ACID & LIFECYCLE VERIFICATION SUITE ---\n")
     test_db_path = SCRAPER_ROOT_DIR / "logs" / "test_scraper_ledger.db"
@@ -533,14 +523,14 @@ if __name__ == "__main__":
             "https://jobinja.ir/companies/fanoos/jobs/dead-404",
         ],
     )
-    print(f"✅ Test 1 (Seeding & Dedup) : {seed_stats}")
+    print(f"  Test 1 (Seeding & Dedup) : {seed_stats}")
 
     # 2. Test Atomic Leasing & ACK (Job 1 -> COMPLETED)
     lease1 = ledger.lease_next_job(platform="jobinja")
     assert lease1 is not None
     ledger.ack_job(lease1.job_id)
     job1_after = ledger.get_job(lease1.job_id)
-    print(f"✅ Test 2 (Lease & ACK)     : job_id={job1_after.job_id} | status={job1_after.status.value}")
+    print(f"  Test 2 (Lease & ACK)     : job_id={job1_after.job_id} | status={job1_after.status.value}")
 
     # 3. Test Stalled Lease Timeout Reclamation on Job 2
     lease2 = ledger.lease_next_job(platform="jobinja")
@@ -548,24 +538,24 @@ if __name__ == "__main__":
     print(f"⏳ Waiting 1.2s to simulate crashed worker on {lease2.job_id}...")
     time.sleep(1.2)
     reclaimed = ledger.reclaim_expired_leases()
-    print(f"✅ Test 3 (Lease Reclaim)   : Reclaimed={reclaimed} stalled job(s) -> moved to FAILED_RETRYABLE")
+    print(f"  Test 3 (Lease Reclaim)   : Reclaimed={reclaimed} stalled job(s) -> moved to FAILED_RETRYABLE")
 
     # 4. Next lease pulls Job 3 first (because fresh PENDING jobs have higher priority than FAILED_RETRYABLE!)
     lease3 = ledger.lease_next_job(platform="jobinja")
     assert lease3 is not None and lease3.job_id != lease2.job_id
     ledger.reject_preflight_job(lease3.job_id, "SOFT_404_OR_ERROR_PAGE")
     job3_after = ledger.get_job(lease3.job_id)
-    print(f"✅ Test 4 (Preflight Reject): job_id={job3_after.job_id} (PENDING prioritized) | status={job3_after.status.value}")
+    print(f"  Test 4 (Preflight Reject): job_id={job3_after.job_id} (PENDING prioritized) | status={job3_after.status.value}")
 
     # 5. Now that all PENDING jobs are done, leasing pulls Job 2 (FAILED_RETRYABLE) -> NACK to DEAD_LETTER
     lease2_retry = ledger.lease_next_job(platform="jobinja")
     assert lease2_retry is not None and lease2_retry.job_id == lease2.job_id
     final_status = ledger.nack_job(lease2_retry.job_id, "Cloudflare 403 block persisted", retryable=True)
-    print(f"✅ Test 5 (Max Retry NACK)  : job_id={lease2_retry.job_id} | final_status={final_status.value}")
+    print(f"  Test 5 (Max Retry NACK)  : job_id={lease2_retry.job_id} | final_status={final_status.value}")
 
     # 6. Print Final Ledger Telemetry Snapshot
     final_stats = ledger.get_ledger_stats()
-    print(f"✅ Test 6 (Ledger Telemetry): {final_stats['by_status']}\n")
+    print(f"  Test 6 (Ledger Telemetry): {final_stats['by_status']}\n")
 
     # Clean up temporary test database files
     for suffix in ("", "-wal", "-shm"):

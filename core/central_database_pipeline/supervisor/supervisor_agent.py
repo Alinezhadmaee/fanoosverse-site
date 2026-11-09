@@ -25,7 +25,7 @@ MAX_SUPERVISOR_ATTEMPTS = 3
 def _requires_human_supervision(record_dict: dict, stage: str) -> SupervisorDecision:
     """Interactive CLI human gate (only active if SUPERVISOR_HUMAN_REVIEW=true in .env)."""
     print("\n" + "=" * 60)
-    print(f" 🛑 PENDING HUMAN APPROVAL ({stage.upper()}) 🛑 ")
+    print(f" PENDING HUMAN APPROVAL ({stage.upper()})   ")
     print("=" * 60)
     print(f"Document ID : {record_dict.get('document_id', 'N/A')}")
     print(f"Role Title  : {record_dict.get('role_title', 'N/A')}")
@@ -52,7 +52,18 @@ def _call_supervisor_llm(system_prompt: str, user_message: str) -> SupervisorDec
                 max_tokens=1500,
                 profile=SUPERVISOR,
             )
-            return SupervisorDecision.model_validate_json(raw)
+            
+            # --- NEW: Strip markdown code fences if the LLM wrapped the JSON ---
+            cleaned_raw = raw.strip()
+            if cleaned_raw.startswith("```"):
+                # Remove opening ```json or ```
+                cleaned_raw = cleaned_raw.split("\n", 1)[1] if "\n" in cleaned_raw else cleaned_raw[3:]
+                # Remove closing ```
+                if cleaned_raw.endswith("```"):
+                    cleaned_raw = cleaned_raw[:-3].strip()
+            
+            return SupervisorDecision.model_validate_json(cleaned_raw)
+            
         except ValidationError as ve:
             last_err = f"Malformed supervisor JSON: {str(ve)[:200]}"
         except LLMError as le:
@@ -89,11 +100,14 @@ def supervise_extraction(job_ad: JobAd, raw_text: str) -> SupervisorDecision:
 
 
 def supervise_normalization(extracted_ad: JobAd, normalized_ad: JobAd) -> SupervisorDecision:
-    """Stage 2: Validates Normalizer output against Stage-1 approved Extracted JobAd."""
+    # exclude_set = PIPELINE_METADATA_FIELDS | {"evidence_notes", "candidate_new_skill"}
+    # """Stage 2: Validates Normalizer output against Stage-1 approved Extracted JobAd."""
     system_prompt = get_prompt("supervisor.normalizer")
-    before_fields = extracted_ad.model_dump(mode="json", exclude=PIPELINE_METADATA_FIELDS)
-    after_fields = normalized_ad.model_dump(mode="json", exclude=PIPELINE_METADATA_FIELDS)
-
+    # before_fields = extracted_ad.model_dump(mode="json", exclude=PIPELINE_METADATA_FIELDS)
+    # after_fields = normalized_ad.model_dump(mode="json", exclude=PIPELINE_METADATA_FIELDS)
+    exclude_set = PIPELINE_METADATA_FIELDS | {"evidence_notes", "candidate_new_skill"}
+    before_fields = extracted_ad.model_dump(mode="json", exclude=exclude_set)
+    after_fields = normalized_ad.model_dump(mode="json", exclude=exclude_set)
     user_message = (
         f"Extracted Record (Before Normalization):\n"
         f"{json.dumps(before_fields, ensure_ascii=False, indent=2)}\n\n"

@@ -24,20 +24,16 @@ except ImportError:
     logger = logging.getLogger("config")
 
 
-# =====================================================================
+ 
 # Base Paths
-# =====================================================================
-
 SCRAPER_ROOT_DIR = Path(__file__).resolve().parent
 PIPELINE_ROOT_DIR = SCRAPER_ROOT_DIR.parent
 DEFAULT_YAML_PATH = SCRAPER_ROOT_DIR / "config" / "sites_config.yaml"
 DEFAULT_ENV_PATH = PIPELINE_ROOT_DIR / ".env"
 DEFAULT_LEDGER_DB_PATH = PIPELINE_ROOT_DIR / "database" / "scraper_ledger.db"
 
-# =====================================================================
+ 
 # Pydantic Schemas for sites_config.yaml
-# =====================================================================
-
 class PlatformSelectors(BaseModel):
     """Validates CSS/XPath selector definitions for a single job platform."""
     job_links: Union[str, List[str]] = Field(..., description="Selectors to extract job URLs on listing pages")
@@ -85,10 +81,8 @@ class SitesConfigFile(BaseModel):
         return self
 
 
-# =====================================================================
+ 
 # Pydantic Schema for Global Environment (.env)
-# =====================================================================
-
 class ScraperEnvSettings(BaseModel):
     """Validates global runtime settings loaded from .env or OS environment."""
     environment: Literal["development", "staging", "production"] = Field(default="development")
@@ -125,10 +119,8 @@ class ScraperEnvSettings(BaseModel):
         return v
 
 
-# =====================================================================
+ 
 # Unified Configuration Loader (Fail-Fast Singleton)
-# =====================================================================
-
 class AppConfig:
     """
     Central configuration object holding validated `env` and `sites` configurations.

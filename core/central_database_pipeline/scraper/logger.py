@@ -19,10 +19,8 @@ from typing import Any, Dict, Generator, Optional
 
 from dotenv import load_dotenv
 
-# =====================================================================
+ 
 # Environment & Path Resolution (Circular-Import Safe)
-# =====================================================================
-
 SCRAPER_ROOT_DIR = Path(__file__).resolve().parent
 ENV_FILE_PATH = SCRAPER_ROOT_DIR / ".env"
 
@@ -42,10 +40,8 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 
-# =====================================================================
+ 
 # Contextual Trace State (Thread & Async Safe via contextvars)
-# =====================================================================
-
 _TRACE_CONTEXT: contextvars.ContextVar[Dict[str, Any]] = contextvars.ContextVar(
     "fanoos_scraper_trace_context", default={}
 )
@@ -122,12 +118,7 @@ def log_context(
         yield get_current_log_context()
     finally:
         _TRACE_CONTEXT.reset(token)
-
-
-# =====================================================================
 # Context Injection Filter
-# =====================================================================
-
 class ContextTraceFilter(logging.Filter):
     """
     Injects active `contextvars` trace attributes and any `extra={...}` kwargs
@@ -151,13 +142,8 @@ class ContextTraceFilter(logging.Filter):
             for k, v in ctx.items()
             if k not in {"trace_id", "job_id", "platform", "url", "request_duration_ms", "extraction_tier"}
         }
-        return True
-
-
-# =====================================================================
+        return True 
 # Sink 1: Human-Readable Console Formatter
-# =====================================================================
-
 class ConsoleReadableFormatter(logging.Formatter):
     """
     Formats logs for terminal output with optional ANSI colors and smart context tags.
@@ -211,16 +197,13 @@ class ConsoleReadableFormatter(logging.Formatter):
         return formatted_line
 
 
-# =====================================================================
+ 
 # Sink 2: Structured JSONL Rotating File Formatter
-# =====================================================================
-
 class StructuredJSONFormatter(logging.Formatter):
     """
     Serializes every LogRecord into a single-line UTF-8 JSON object for machine ingestion,
     anomaly detection, and production debugging. Preserves Persian characters natively.
     """
-
     def format(self, record: logging.LogRecord) -> str:
         log_payload: Dict[str, Any] = {
             "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
@@ -237,7 +220,6 @@ class StructuredJSONFormatter(logging.Formatter):
             "extraction_tier": getattr(record, "extraction_tier", None),
             "message": record.getMessage(),
         }
-
         extra_ctx = getattr(record, "extra_context", None)
         if extra_ctx:
             log_payload["context"] = extra_ctx
@@ -253,12 +235,7 @@ class StructuredJSONFormatter(logging.Formatter):
         }
 
         return json.dumps(compact_payload, ensure_ascii=False)
-
-
-# =====================================================================
 # Central Logger Factory & Configuration Manager
-# =====================================================================
-
 _LOGGING_INITIALIZED = False
 _ACTIVE_LOG_DIR: Path = DEFAULT_LOG_DIR
 _ACTIVE_LOG_LEVEL: int = getattr(logging, DEFAULT_LOG_LEVEL, logging.INFO)
@@ -342,10 +319,8 @@ def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(f"fanoos_scraper.{clean_name}")
 
 
-# =====================================================================
+ 
 # Standalone Verification Suite
-# =====================================================================
-
 if __name__ == "__main__":
     print("\n--- RUNNING LOGGER.PY DUAL-SINK & CONTEXT TRACE TEST ---\n")
     configure_logging(log_level="DEBUG")

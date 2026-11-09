@@ -96,29 +96,49 @@ def _append_jsonl(path: Path, payload: dict[str, Any]) -> None:
 
 
 def build_vdb_payload(job_ad: JobAd) -> dict[str, Any]:
-    """Formats a normalized `JobAd` into the exact `VectorStorePayload` contract for Qdrant/RAG."""
+    """
+    Formats a normalized `JobAd` into a complete Qdrant/RAG VectorStore payload,
+    preserving all canonical fields (setting missing values to None or []).
+    """
     d = job_ad.model_dump(mode="json")
     return {
         "document_id": d["document_id"],
+        "collector": d["collector"],
+        "source_type": d["source_type"],
         "text": d["text"],
+        "role_title": d["role_title"],
         "role_normalized": d["role_normalized"],
-        "organization": d.get("organization") or "",
+        "organization": d.get("organization") or None,
+        "domain": d.get("domain") or None,
         "seniority": d.get("seniority") or [],
-        "employment_type": d.get("employment_type") or [],
+        "employment_type": d.get("employment_type") or None,
         "work_mode": d.get("work_mode") or [],
         "skills_required": d.get("skills_required") or [],
-        "tools": d.get("tools") or [],
         "skills_preferred": d.get("skills_preferred") or [],
-        "domain": d.get("domain"),
-        "location": d.get("location"),
-        "salary_currency": d.get("salary_currency"),
-        "collected_at": d.get("collected_at"),
-        "education": ", ".join(d.get("education") or []) or None,
-        "industry": d.get("industry"),
+        "ai_skills": d.get("ai_skills") or [],
+        "tools": d.get("tools") or [],
+        "soft_skills": d.get("soft_skills") or [],
+        "location": d.get("location") or None,
         "experience_years_min": d.get("experience_years_min"),
+        "language": d.get("language") or [],
         "salary_min": d.get("salary_min"),
         "salary_max": d.get("salary_max"),
+        "salary_currency": d.get("salary_currency") or None,
+        "compensation_type": d.get("compensation_type") or None,
+        "benefits": d.get("benefits") or [],
+        "education": d.get("education") or [],
+        "education_degree": d.get("education_degree") or [],
+        "education_field": d.get("education_field") or [],
+        "military_service_requirement": d.get("military_service_requirement") or [],
+        "gender_requirement": d.get("gender_requirement") or [],
+        "age_min": d.get("age_min"),
+        "age_max": d.get("age_max"),
+        "company_size_min": d.get("company_size_min"),
+        "company_size_max": d.get("company_size_max"),
+        "industry": d.get("industry") or None,
         "internship_duration_months": d.get("internship_duration_months"),
+        "source_date": d.get("source_date"),
+        "collected_at": d.get("collected_at"),
     }
 
 

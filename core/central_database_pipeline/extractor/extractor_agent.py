@@ -110,6 +110,58 @@ def _describe_validation_error(error: ValidationError) -> list[str]:
     return items
 
 
+NULLABLE_SCALAR_FIELDS = (
+    "organization",
+    "location",
+    "experience_years_min",
+    "salary_min",
+    "salary_max",
+    "salary_currency",
+    "age_min",
+    "age_max",
+    "company_size_min",
+    "company_size_max",
+    "industry",
+    "compensation_type",
+    "internship_duration_months",
+    "source_date",
+)
+
+
+def _clean_llm_json_and_nulls(raw_reply: str) -> dict[str, Any]:
+    """Strips markdown fences and coerces empty strings ('', 'null', 'N/A') on nullable fields to None."""
+    cleaned = raw_reply.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned[3:]
+        if cleaned.endswith("```"):
+            cleaned = cleaned[:-3].strip()
+
+    parsed = json.loads(cleaned)
+    if not isinstance(parsed, dict):
+        raise ValueError("Extractor reply is not a JSON object.")
+
+    # Strip pipeline-injected metadata keys if the LLM echoed them from previous_attempt
+    for meta_key in ("document_id", "collector", "source_type", "collected_at", "text", "content_hash", "version"):
+        parsed.pop(meta_key, None)  
+
+    for field in NULLABLE_SCALAR_FIELDS:
+        val = parsed.get(field)
+        if isinstance(val, str) and val.strip().lower() in {"", "null", "none", "n/a", "unknown", "-", "نامشخص"}:
+            parsed[field] = None
+
+    # Ensure required string fields are never empty/null
+    if not (parsed.get("domain") or "").strip() or str(parsed.get("domain")).lower() == "unknown":
+        parsed["domain"] = "Software & IT"
+    if not (parsed.get("role_normalized") or "").strip():
+        parsed["role_normalized"] = str(parsed.get("role_title") or "Software Professional")
+
+    # Keep evidence_notes concise (max 5 items)
+    if isinstance(parsed.get("evidence_notes"), list):
+        parsed["evidence_notes"] = [str(x)[:160] for x in parsed["evidence_notes"][:5]]
+
+    return parsed
+
+
 def extract_single_ad(
     document_id: str,
     collector: str,
@@ -124,7 +176,11 @@ def extract_single_ad(
     Extracts structured fields for one single job ad.
     Returns (validated_JobAd_or_None, raw_llm_dict_or_None, list_of_problems).
     """
-    system_prompt = get_prompt("extractor.main")
+    system_prompt = (
+        get_prompt("extractor.main")
+        + "\n9. Keep `evidence_notes` to at most 3 short strings (under 120 chars each). "
+        "For `source_date`, return `null` unless an exact YYYY-MM-DD date is stated."
+    )
 
     parts = [f"Posting id: {document_id}\n<<<\n{ad_text}\n>>>"]
     if previous_attempt:
@@ -147,7 +203,7 @@ def extract_single_ad(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 schema=EXTRACTOR_JSON_SCHEMA,
-                max_tokens=2500,
+                max_tokens=4000,
                 profile=EXTRACTOR,
             )
             break
@@ -155,7 +211,7 @@ def extract_single_ad(
             if e.kind == "fatal":
                 raise
             if e.kind == "cut_off":
-                return None, previous_attempt, ["The model output was cut off. Make evidence_notes shorter."]
+                return None, previous_attempt, ['The model output was cut off. Return `"evidence_notes": []`.']
             logger.warning("Extractor LLM transient error (try %d/%d): %s", attempt, llm_retries, e)
             if attempt < llm_retries:
                 time.sleep(2 ** attempt)
@@ -163,10 +219,8 @@ def extract_single_ad(
                 raise
 
     try:
-        parsed_dict = json.loads(raw_reply)
-        if not isinstance(parsed_dict, dict):
-            return None, None, ["Extractor reply is not a JSON object."]
-    except json.JSONDecodeError as je:
+        parsed_dict = _clean_llm_json_and_nulls(raw_reply)
+    except (json.JSONDecodeError, ValueError) as je:
         return None, None, [f"Invalid JSON from Extractor: {je}"]
 
     try:

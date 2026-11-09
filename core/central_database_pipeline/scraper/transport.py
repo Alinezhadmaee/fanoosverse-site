@@ -40,10 +40,8 @@ except ImportError:
     logger = logging.getLogger("transport")
 
 
-# =====================================================================
+ 
 # Custom Transport Exceptions
-# =====================================================================
-
 class TransportError(Exception):
     """Base exception raised when both primary HTTP and fallback browser transport fail."""
     def __init__(self, message: str, url: str = "", status_code: Optional[int] = None, retryable: bool = True):
@@ -58,10 +56,8 @@ class WAFChallengeBlockedError(TransportError):
     pass
 
 
-# =====================================================================
+ 
 # Resilient Dual-Engine Transport Layer
-# =====================================================================
-
 class ResilientTransport:
     """
     Coordinates high-speed TLS-impersonated HTTP fetching (curl_cffi) with automatic
@@ -123,10 +119,8 @@ class ResilientTransport:
             f"bypass_ir_proxy={self.bypass_proxy_for_ir_domains})."
         )
 
-    # =================================================================
+     
     # Main Public Fetch Method
-    # =================================================================
-
     def fetch(
         self,
         url: str,
@@ -208,10 +202,8 @@ class ResilientTransport:
             retryable=True,
         )
 
-    # =================================================================
+     
     # Engine 1: curl_cffi (Chrome TLS/JA3 Impersonation)
-    # =================================================================
-
     def _fetch_with_curl_cffi(
         self,
         url: str,
@@ -311,10 +303,8 @@ class ResilientTransport:
             retryable=True,
         )
 
-    # =================================================================
+     
     # Engine 2: Headless Stealth Playwright (JS & WAF Solver)
-    # =================================================================
-
     def _fetch_with_playwright(
         self,
         url: str,
@@ -466,9 +456,9 @@ class ResilientTransport:
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         self.close()
 
-    # =================================================================
+     
     # Internal Escalation, Proxy & Rate-Limit Helpers
-    # =================================================================
+     
 
     def _check_needs_playwright_escalation(
         self,
@@ -578,10 +568,8 @@ class ResilientTransport:
             "Sec-Fetch-User": "?1",
             "Upgrade-Insecure-Requests": "1",
         }
-# =====================================================================
+ 
 # Standalone Verification Suite
-# =====================================================================
-
 if __name__ == "__main__":
     print("\n--- RUNNING TRANSPORT.PY VERIFICATION SUITE ---\n")
 
@@ -597,7 +585,7 @@ if __name__ == "__main__":
         ext_proxy = transport._resolve_proxy_for_url("https://linkedin.com/jobs/1", "[test=1]")
         assert ir_proxy is None, "Domestic .ir domain should bypass foreign proxy!"
         assert ext_proxy == "socks5://127.0.0.1:1080", "External domain should use configured proxy!"
-        print(f"✅ Test 1 (Smart Proxy Routing) : jobinja.ir -> {ir_proxy or 'DIRECT'} | linkedin.com -> {ext_proxy}")
+        print(f"  Test 1 (Smart Proxy Routing) : jobinja.ir -> {ir_proxy or 'DIRECT'} | linkedin.com -> {ext_proxy}")
 
         # Test 2: WAF & Unrendered SPA Escalation Detector
         esc_waf, reason_waf = transport._check_needs_playwright_escalation(
@@ -611,14 +599,14 @@ if __name__ == "__main__":
             headers={},
         )
         assert esc_waf is True and esc_spa is True
-        print(f"✅ Test 2 (Escalation Detector) : WAF='{reason_waf}' | SPA='{reason_spa}'")
+        print(f"  Test 2 (Escalation Detector) : WAF='{reason_waf}' | SPA='{reason_spa}'")
 
         # Test 3: Rate Limiter with Jitter
         t0 = time.perf_counter()
         transport._enforce_rate_limit("jobinja", rate_limit_seconds=0.5, log_ctx="[test=3]")
         transport._enforce_rate_limit("jobinja", rate_limit_seconds=0.5, log_ctx="[test=3]")
         elapsed_rl = round(time.perf_counter() - t0, 2)
-        print(f"✅ Test 3 (Rate Limiter Jitter) : Consecutive requests spaced by {elapsed_rl}s (>= 0.5s)\n")
+        print(f"  Test 3 (Rate Limiter Jitter) : Consecutive requests spaced by {elapsed_rl}s (>= 0.5s)\n")
 
 
 

@@ -25,10 +25,8 @@ except ImportError:
     logger = logging.getLogger("rtl_sanitizer")
 
 
-# =====================================================================
+ 
 # Telemetry & Batch Result Dataclasses
-# =====================================================================
-
 @dataclass
 class SanitizationMetrics:
     """Tracks exact character and token repairs performed during sanitization."""
@@ -52,10 +50,8 @@ class SanitizedPrimitives:
     metrics: SanitizationMetrics
 
 
-# =====================================================================
+ 
 # Core Deterministic RTL & Persian Sanitizer
-# =====================================================================
-
 class RTLSanitizer:
     """
     Deterministic Unicode, Orthography, Numeral, and Token-Boundary normalizer
@@ -163,9 +159,9 @@ class RTLSanitizer:
         metrics.original_length = len(text)
         log_ctx = f"[job_id={job_id} | platform={platform} | field={field_name}]"
 
-        # -----------------------------------------------------------------
+         
         # Stage 1: HTML Entity Unescaping & Named ZWNJ Recovery
-        # -----------------------------------------------------------------
+         
         # Explicitly convert &zwnj; before general unescaping to guarantee ZWNJ retention
         working = re.sub(r"&zwnj;?", self.ZWNJ, text, flags=re.IGNORECASE)
         working = html.unescape(working)
@@ -173,34 +169,34 @@ class RTLSanitizer:
         # Normalize Unicode via NFC while keeping ZWNJ intact
         working = unicodedata.normalize("NFC", working)
 
-        # -----------------------------------------------------------------
+         
         # Stage 2: Strip Bidirectional Controls (LRM/RLM/BOM/Tatweel)
-        # -----------------------------------------------------------------
+         
         bidi_matches = self.BIDI_AND_CONTROL_REGEX.findall(working)
         metrics.bidi_controls_stripped = len(bidi_matches)
         if metrics.bidi_controls_stripped > 0:
             working = self.BIDI_AND_CONTROL_REGEX.sub("", working)
 
-        # -----------------------------------------------------------------
+         
         # Stage 3: Normalize Arabic Yeh/Kaf Orthography to Standard Persian
-        # -----------------------------------------------------------------
+         
         arabic_matches = self.ARABIC_CHARS_DETECT_REGEX.findall(working)
         metrics.arabic_chars_normalized = len(arabic_matches)
         if metrics.arabic_chars_normalized > 0:
             working = working.translate(self.ARABIC_TO_PERSIAN_MAP)
 
-        # -----------------------------------------------------------------
+         
         # Stage 4: Convert Persian & Arabic-Indic Numerals to ASCII (0-9)
-        # -----------------------------------------------------------------
+         
         if self.convert_numerals_to_ascii:
             digit_matches = self.NON_ASCII_DIGIT_REGEX.findall(working)
             metrics.numerals_converted = len(digit_matches)
             if metrics.numerals_converted > 0:
                 working = working.translate(self.NUMERAL_TRANSLATION_MAP)
 
-        # -----------------------------------------------------------------
+         
         # Stage 5: ZWNJ (\u200c) Deduplication & Orphan Cleanup
-        # -----------------------------------------------------------------
+         
         # Collapse 2+ consecutive ZWNJs into a single ZWNJ
         working = self.MULTIPLE_ZWNJ_REGEX.sub(self.ZWNJ, working)
         # If a ZWNJ is immediately adjacent to whitespace, replace with a normal space
@@ -208,17 +204,17 @@ class RTLSanitizer:
         # Strip leading/trailing ZWNJs at start or end of text
         working = working.strip(self.ZWNJ)
 
-        # -----------------------------------------------------------------
+         
         # Stage 6: Repair Persian <-> Latin/Digit Token Boundary Gluing
-        # -----------------------------------------------------------------
+         
         if self.repair_token_boundaries:
             working, count_p2l = self.PERSIAN_TO_LATIN_OR_DIGIT_REGEX.subn(r"\1 \2", working)
             working, count_l2p = self.LATIN_OR_DIGIT_TO_PERSIAN_REGEX.subn(r"\1 \2", working)
             metrics.token_boundaries_repaired = count_p2l + count_l2p
 
-        # -----------------------------------------------------------------
+         
         # Stage 7: Linebreak & Horizontal Whitespace Standardization
-        # -----------------------------------------------------------------
+         
         working = working.replace("\r\n", "\n").replace("\r", "\n")
         working = self.HORIZONTAL_SPACE_REGEX.sub(" ", working)
 
@@ -309,10 +305,8 @@ class RTLSanitizer:
         )
 
 
-# =====================================================================
+ 
 # Standalone Verification Suite
-# =====================================================================
-
 if __name__ == "__main__":
     print("\n--- RUNNING RTL_SANITIZER.PY VERIFICATION SUITE ---\n")
     sanitizer = RTLSanitizer()
@@ -341,12 +335,12 @@ if __name__ == "__main__":
         platform="jobinja",
     )
 
-    print(f"✅ Clean Title    : {result.raw_title}")
-    print(f"✅ Clean Company  : {result.raw_company}")
-    print(f"✅ Clean Location : {result.raw_location}")
-    print(f"✅ Clean Text     :\n{result.raw_text}\n")
+    print(f"Clean Title    : {result.raw_title}")
+    print(f"Clean Company  : {result.raw_company}")
+    print(f"Clean Location : {result.raw_location}")
+    print(f"Clean Text     :\n{result.raw_text}\n")
     print(
-        f"✅ Telemetry      : Arabic Fixed={result.metrics.arabic_chars_normalized} | "
+        f"Telemetry      : Arabic Fixed={result.metrics.arabic_chars_normalized} | "
         f"Digits Fixed={result.metrics.numerals_converted} | "
         f"Bidi Stripped={result.metrics.bidi_controls_stripped} | "
         f"Glued Tokens Repaired={result.metrics.token_boundaries_repaired} | "

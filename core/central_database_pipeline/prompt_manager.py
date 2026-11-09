@@ -21,10 +21,8 @@ from pathlib import Path
 
 PROMPTS_JSONL_PATH = Path(__file__).resolve().parent / "prompt_library.jsonl"
 
-# =====================================================================
+ 
 # Master Prompt Definitions (Used to seed /core/prompt_library.jsonl)
-# =====================================================================
-
 DEFAULT_PROMPTS: list[dict[str, str]] = [
     {
         "prompt_id": "extractor.main",

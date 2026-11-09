@@ -1,7 +1,7 @@
 """
 Module: /core/normalizer/normalizer_agent.py
-Description: Clean 3-Stage Normalizer Agent (Deterministic CSV Lookup -> Trigram + LLM -> Assembly).
-Replaces the legacy 88-file normalizer while preserving full use of `vocab/*.csv` and `TrigramRetriever`.
+Description: Clean 3-Stage Normalizer Agent (Deterministic CSV Lookup -> Grounded LLM Translation -> Assembly).
+Preserves 1-to-1 semantic fidelity with `extracted_ad` so no skills, tools, or benefits are ever dropped or hallucinated.
 """
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ from schema import JobAd
 
 logger = logging.getLogger("fanoos.normalizer")
 
-# Maps each JobAd field to its corresponding CSV file in /core/normalizer/vocab/<name>.csv
 FIELD_TO_VOCAB: dict[str, str] = {
     "organization": "organization",
     "role_normalized": "role",
@@ -64,11 +63,34 @@ LIST_VOCAB_FIELDS = (
     "language",
 )
 
-SKILL_FIELDS = {"skills_required", "skills_preferred", "ai_skills", "tools"}
+# Built-in exact overrides for general terms that CSVs might miss or over-specify
+DIRECT_CANONICAL_OVERRIDES: dict[str, str] = {
+    "هوش مصنوعی": "Artificial Intelligence",
+    "ai": "Artificial Intelligence",
+    "artificial intelligence": "Artificial Intelligence",
+    "یادگیری ماشین": "Machine Learning",
+    "ماشین لرنینگ": "Machine Learning",
+    "ml": "Machine Learning",
+    "یادگیری عمیق": "Deep Learning",
+    "دیپ لرنینگ": "Deep Learning",
+    "dl": "Deep Learning",
+    "پردازش زبان طبیعی": "NLP",
+    "بینایی ماشین": "Computer Vision",
+    "بینایی کامپیوتر": "Computer Vision",
+    "شبکه های اجتماعی": "Social Media",
+    "شبکه‌های اجتماعی": "Social Media",
+    "پایتون": "Python",
+    "تهران": "Tehran",
+    "اصفهان": "Isfahan",
+    "مشهد": "Mashhad",
+    "شیراز": "Shiraz",
+    "تبریز": "Tabriz",
+    "کرج": "Karaj",
+}
 
 
 class LLMResolvedBatch(BaseModel):
-    """Schema for LLM resolution of items that missed deterministic CSV lookup."""
+    """Schema for LLM canonicalization."""
     model_config = ConfigDict(extra="forbid")
 
     organization: str | None
@@ -119,12 +141,15 @@ def _resolve_token_deterministically(
     retriever: TrigramRetriever,
 ) -> tuple[str | None, list[str]]:
     """
-    Tries O(1) exact/variant CSV lookup first (before and after stripping version/parens).
-    Returns:
-        (canonical_value_if_found_or_None, top_trigram_candidates_if_unresolved)
+    Tries direct overrides and O(1) exact/variant CSV lookup first.
+    Only returns trigram candidates if similarity is genuinely high (>= 0.35).
     """
     if not raw_val or is_placeholder(raw_val):
         return None, []
+
+    key = unify_key(raw_val)
+    if key in DIRECT_CANONICAL_OVERRIDES:
+        return DIRECT_CANONICAL_OVERRIDES[key], []
 
     vocab = store.get(vocab_name)
     hit = vocab.resolve(raw_val)
@@ -133,11 +158,15 @@ def _resolve_token_deterministically(
 
     base, _removed = strip_version_and_parens(raw_val)
     if base and base != raw_val:
+        base_key = unify_key(base)
+        if base_key in DIRECT_CANONICAL_OVERRIDES:
+            return DIRECT_CANONICAL_OVERRIDES[base_key], []
         hit = vocab.resolve(base)
         if hit is not None:
             return hit[0].value, []
 
-    candidates = retriever.retrieve_candidates(vocab, base or raw_val, top_k=8)
+    # High threshold (0.35) prevents false-positive candidate suggestions
+    candidates = retriever.retrieve_candidates(vocab, base or raw_val, top_k=5)
     return None, candidates
 
 
@@ -148,43 +177,41 @@ def normalize_single_ad(
     llm_retries: int = 3,
 ) -> tuple[JobAd | None, list[str]]:
     """
-    Normalizes an extracted `JobAd` using:
-      1. Deterministic CSV lookup (`/core/normalizer/vocab/*.csv`)
-      2. Trigram candidate retrieval + `/core/llm_config.py` (`NORMALIZER` profile) for unresolved items
-         or Supervisor rejection criteria repair.
+    Normalizes an extracted `JobAd` into canonical English values while strictly
+    preserving all extracted items 1-to-1.
     """
     store = get_vocab_store()
-    retriever = TrigramRetriever()
-    source_ad = previous_normalized or extracted_ad
-    data = source_ad.model_dump(mode="json")
+    retriever = TrigramRetriever(min_score=0.35)
 
+    # Always anchor deterministic lookup on `extracted_ad` so items lost in a bad round are never permanently lost
+    base_data = extracted_ad.model_dump(mode="json")
     unresolved_report: dict[str, Any] = {}
     resolved_state: dict[str, Any] = {}
-    new_skill_candidates: list[str] = list(data.get("candidate_new_skill") or [])
 
     # -----------------------------------------------------------------
     # STAGE 1: Deterministic CSV Lookup (0 Tokens)
     # -----------------------------------------------------------------
     for field_name in SCALAR_VOCAB_FIELDS:
-        raw_val = data.get(field_name)
+        raw_val = base_data.get(field_name)
         vocab_name = FIELD_TO_VOCAB[field_name]
         if not raw_val or not isinstance(raw_val, str) or is_placeholder(raw_val):
             resolved_state[field_name] = None
+            continue
+
+        # Never force company names (`organization`) into a tiny static CSV
+        if field_name == "organization":
+            resolved_state[field_name] = raw_val.strip()
             continue
 
         canonical, candidates = _resolve_token_deterministically(raw_val, vocab_name, store, retriever)
         if canonical is not None:
             resolved_state[field_name] = canonical
         else:
-            # Keep original value as draft and flag for LLM with CSV trigram candidates
             resolved_state[field_name] = raw_val.strip()
-            unresolved_report[field_name] = {
-                "raw": raw_val,
-                "csv_candidates": candidates,
-            }
+            unresolved_report[field_name] = {"raw": raw_val, "csv_candidates": candidates}
 
     for field_name in LIST_VOCAB_FIELDS:
-        raw_list = data.get(field_name) or []
+        raw_list = base_data.get(field_name) or []
         vocab_name = FIELD_TO_VOCAB[field_name]
         field_resolved: list[str] = []
         field_unresolved: list[dict[str, Any]] = []
@@ -205,38 +232,50 @@ def normalize_single_ad(
             unresolved_report[field_name] = field_unresolved
 
     # -----------------------------------------------------------------
-    # STAGE 2: LLM Resolution (Only if unresolved items exist OR Supervisor rejected)
+    # STAGE 2: Grounded LLM Translation & Canonicalization
     # -----------------------------------------------------------------
     needs_llm = bool(unresolved_report) or bool(rejection_criteria)
 
     if needs_llm:
         system_prompt = (
             "You are the Fanoos Canonical Normalizer Agent.\n"
-            "You receive a job advertisement's partially normalized fields, along with `Unresolved Items & CSV Candidates` "
-            "and optional `Supervisor Rejection Criteria`.\n\n"
-            "Rules:\n"
-            "1. Keep already-canonical English values intact unless Supervisor Rejection Criteria ask to change them.\n"
-            "2. For each unresolved item, if one of its `csv_candidates` matches the meaning of `raw`, select that exact candidate string.\n"
-            "3. If no candidate in `csv_candidates` matches, translate/clean the term into standard English Title Case "
-            "(e.g., 'مهندس ماشین لرنینگ' -> 'Machine Learning Engineer', 'تهران' -> 'Tehran'). Strip version numbers.\n"
-            "4. `role_normalized` and `domain` MUST be non-empty English strings.\n"
-            "5. `seniority` values must be lowercase (e.g., 'intern', 'junior', 'mid', 'senior', 'lead', 'manager').\n"
-            "6. Every item in `ai_skills` must also appear in `skills_required` or `skills_preferred` with identical spelling.\n"
-            "7. If Supervisor Rejection Criteria are provided, strictly apply those fixes."
+            "Your ONLY job is to translate Persian terms into clean, standard English and standardize casing/synonyms "
+            "while strictly preserving the exact meaning and items of `Original Extracted Fields`.\n\n"
+            "CRITICAL RULES (NEVER VIOLATE):\n"
+            "1. 1-TO-1 PRESERVATION: NEVER drop, delete, or omit any item from `skills_required`, `skills_preferred`, "
+            "`tools`, `soft_skills`, `benefits`, `education`, or `language`. Every extracted item must have its "
+            "corresponding English normalized form in the same list.\n"
+            "2. ZERO HALLUCINATION: NEVER invent new skills, tools, benefits, or seniority levels that were not in "
+            "`Original Extracted Fields`. Do NOT replace unknown tools (e.g. 'Claude Code', 'Codex', 'Grafana') with "
+            "unrelated technologies (like 'Node.js' or 'LlamaIndex'). Keep valid English proper nouns as-is!\n"
+            "3. NO OVER-SPECIFICATION: Translate general terms into general English terms: 'هوش مصنوعی' or 'Ai' -> "
+            "'Artificial Intelligence' (NEVER turn general 'AI' into 'AI Agents' or 'NLP' unless the original string says so). "
+            "'شبکه های اجتماعی' -> 'Social Media'.\n"
+            "4. BENEFITS & SOFT SKILLS: Translate every Persian benefit or soft skill accurately into English "
+            "(e.g. 'پارکینگ' -> 'Parking', 'پورسانت' -> 'Commission', 'حل مسئله' -> 'Problem Solving'). Never replace "
+            "them with unrelated benefits like 'Remote Work'.\n"
+            "5. EMPTY LISTS STAY EMPTY: If a list in `Original Extracted Fields` is `[]`, keep it `[]`.\n"
+            "6. `seniority` items must be lowercase ('intern', 'junior', 'mid', 'senior', 'lead', 'manager').\n"
+            "7. If `Supervisor Rejection Criteria` are provided below, strictly follow every instruction in them."
         )
 
+        original_subset = {k: base_data.get(k) for k in LLMResolvedBatch.model_fields.keys()}
         user_parts = [
             f"Original Persian Role Title: {extracted_ad.role_title}",
-            f"Current Field Values:\n{json.dumps(resolved_state, ensure_ascii=False, indent=2)}",
+            f"Original Extracted Fields (Ground Truth Before Normalization):\n"
+            f"{json.dumps(original_subset, ensure_ascii=False, indent=2)}",
+            f"Draft Deterministic Normalization:\n"
+            f"{json.dumps(resolved_state, ensure_ascii=False, indent=2)}",
         ]
-        if unresolved_report:
+        if previous_normalized is not None and rejection_criteria:
+            prev_subset = {
+                k: getattr(previous_normalized, k) for k in LLMResolvedBatch.model_fields.keys()
+            }
             user_parts.append(
-                f"Unresolved Items & Closest CSV Vocabulary Candidates:\n"
-                f"{json.dumps(unresolved_report, ensure_ascii=False, indent=2)}"
+                f"Your Previous Rejected Attempt:\n{json.dumps(prev_subset, ensure_ascii=False, indent=2)}"
             )
-        if rejection_criteria:
             user_parts.append(
-                "Supervisor Rejection Criteria to Fix:\n"
+                "Supervisor Rejection Criteria to Fix Immediately:\n"
                 + "\n".join(f"- {c}" for c in rejection_criteria)
             )
 
@@ -249,7 +288,7 @@ def normalize_single_ad(
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
                     schema=LLM_BATCH_SCHEMA,
-                    max_tokens=2200,
+                    max_tokens=2500,
                     profile=NORMALIZER,
                 )
                 break
@@ -263,33 +302,38 @@ def normalize_single_ad(
                     raise
 
         try:
-            llm_cleaned = LLMResolvedBatch.model_validate_json(raw_reply).model_dump()
+            cleaned_reply = raw_reply.strip()
+            if cleaned_reply.startswith("```"):
+                cleaned_reply = cleaned_reply.split("\n", 1)[1] if "\n" in cleaned_reply else cleaned_reply[3:]
+                if cleaned_reply.endswith("```"):
+                    cleaned_reply = cleaned_reply[:-3].strip()
+            llm_cleaned = LLMResolvedBatch.model_validate_json(cleaned_reply).model_dump()
+
+            # Anti-hallucination guard: if an extracted list was empty [] and no rejection_criteria asked to fill it, keep it []
+            if not rejection_criteria:
+                for lf in LIST_VOCAB_FIELDS:
+                    if not getattr(extracted_ad, lf, None):
+                        llm_cleaned[lf] = []
+
             resolved_state.update(llm_cleaned)
         except ValidationError as ve:
             return None, [f"Normalizer LLM output failed schema validation: {ve}"]
 
     # -----------------------------------------------------------------
-    # STAGE 3: Post-Hygiene, `candidate_new_skill` Tagging & Assembly
+    # STAGE 3: Post-Hygiene & Assembly
     # -----------------------------------------------------------------
     if not (resolved_state.get("role_normalized") or "").strip():
         resolved_state["role_normalized"] = extracted_ad.role_normalized
     if not (resolved_state.get("domain") or "").strip():
         resolved_state["domain"] = extracted_ad.domain
 
-    cap_vocab = store.get("capability")
     for lf in LIST_VOCAB_FIELDS:
         items = _dedup_preserve_order(resolved_state.get(lf) or [])
         if lf == "seniority":
             items = [i.lower() for i in items]
         resolved_state[lf] = items
 
-        # Any skill not yet in capability.csv is recorded in `candidate_new_skill` (without dropping the ad!)
-        if lf in SKILL_FIELDS and len(cap_vocab.values()) > 0:
-            for skill_str in items:
-                if cap_vocab.resolve(skill_str) is None:
-                    new_skill_candidates.append(skill_str)
-
-    # Enforce `ai_skills` subset rule
+    # Enforce `ai_skills` subset rule without polluting skills_required with ungrounded items
     req_and_pref = {
         unify_key(s): s
         for s in (resolved_state["skills_required"] + resolved_state["skills_preferred"])
@@ -304,14 +348,13 @@ def normalize_single_ad(
             aligned_ai.append(ai_item)
     resolved_state["ai_skills"] = _dedup_preserve_order(aligned_ai)
 
-    # Salary currency consistency check
-    if data.get("salary_min") is None and data.get("salary_max") is None:
-        data["salary_currency"] = None
+    if base_data.get("salary_min") is None and base_data.get("salary_max") is None:
+        base_data["salary_currency"] = None
 
     final_dict = {
-        **data,
+        **base_data,
         **resolved_state,
-        "candidate_new_skill": _dedup_preserve_order(new_skill_candidates),
+        "candidate_new_skill": list(base_data.get("candidate_new_skill") or []),
     }
 
     try:

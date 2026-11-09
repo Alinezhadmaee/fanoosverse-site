@@ -39,10 +39,8 @@ logger = get_logger(__name__)
 SCRAPER_ROOT_DIR = Path(__file__).resolve().parent
 
 
-# =====================================================================
+ 
 # Central Scraper Orchestration Service
-# =====================================================================
-
 class ScraperService:
     """
     Unified facade coordinating URL seeding, atomic SQLite leasing, resilient HTTP/Playwright
@@ -114,10 +112,8 @@ class ScraperService:
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         self.close()
 
-    # =================================================================
+     
     # 1. Discovery / Seeding Delegation
-    # =================================================================
-
     def seed_urls(
         self,
         platform: Optional[str] = None,
@@ -134,9 +130,9 @@ class ScraperService:
         logger.info("Triggering URL discovery seed across all enabled platforms.")
         return self.seeder.seed_all_platforms(max_pages_override=max_pages_override)
 
-    # =================================================================
+     
     # 2. Single-Item Lease & Full Pipeline Execution
-    # =================================================================
+     
 
     def lease_and_scrape_next(
         self,
@@ -178,10 +174,10 @@ class ScraperService:
             wait_selector = self._get_primary_wait_selector(selectors_dict)
 
             try:
-                # ---------------------------------------------------------
+             
                 # STEP A & B: Transport Fetch + 3-Tier Cascade Extraction
                 # (Includes automatic Playwright retry if DOM trap/SPA detected)
-                # ---------------------------------------------------------
+                 
                 transport_resp, extraction_res = self._fetch_and_extract_with_escalation(
                     record=record,
                     requires_js=requires_js,
@@ -190,9 +186,9 @@ class ScraperService:
                     selectors_dict=selectors_dict,
                 )
 
-                # ---------------------------------------------------------
+                 
                 # STEP C: Deterministic RTL & Persian Sanitization
-                # ---------------------------------------------------------
+                 
                 sanitized = self.sanitizer.sanitize_job_primitives(
                     raw_title=extraction_res.raw_title,
                     raw_company=extraction_res.raw_company,
@@ -209,10 +205,10 @@ class ScraperService:
                     final_title = first_line[:120] if len(first_line) >= 2 else "Job Advertisement"
                     logger.debug(f"Recovered missing raw_title from first line of text: '{final_title}'")
 
-                # ---------------------------------------------------------
+                 
                 # STEP D: Pre-Flight Quality & Expiration Gate
                 # (Preserves expired ads with is_expired=True metadata!)
-                # ---------------------------------------------------------
+                 
                 preflight_report = self.preflight_gate.evaluate(
                     raw_title=final_title,
                     raw_text=sanitized.raw_text,
@@ -235,9 +231,9 @@ class ScraperService:
                 if preflight_report.is_expired:
                     self.session_metrics["expired_preserved"] += 1
 
-                # ---------------------------------------------------------
+                 
                 # STEP E: Construct Final Validated RawJobAd Contract
-                # ---------------------------------------------------------
+                 
                 total_duration_ms = round((time.perf_counter() - pipeline_start) * 1000, 2)
                 tier_enum = self._parse_extraction_tier(extraction_res.extraction_tier_used)
 
@@ -257,9 +253,9 @@ class ScraperService:
                     preflight_report=preflight_report,
                 )
 
-                # ---------------------------------------------------------
+                 
                 # STEP F: Transactional ACK (Immediate or Deferred to Supervisor)
-                # ---------------------------------------------------------
+                 
                 if auto_ack:
                     self.ledger.ack_job(record.job_id)
                     self.session_metrics["completed_ack"] += 1
@@ -309,9 +305,9 @@ class ScraperService:
                 )
                 return None
 
-    # =================================================================
+     
     # 3. Batch Processing Helper (Used by main.py & Batch Workflows)
-    # =================================================================
+     
 
     def scrape_batch(
         self,
@@ -358,9 +354,9 @@ class ScraperService:
         )
         return collected
 
-    # =================================================================
+     
     # 4. Downstream Supervisor Agent Callbacks (ACK / NACK / Telemetry)
-    # =================================================================
+     
 
     def ack_job(self, job_id: str) -> bool:
         """Explicitly marks a leased job as COMPLETED (used when auto_ack=False)."""
@@ -381,9 +377,9 @@ class ScraperService:
             "ledger_stats": self.ledger.get_ledger_stats(),
         }
 
-    # =================================================================
+     
     # Internal Escalation & Configuration Helpers
-    # =================================================================
+     
 
     def _fetch_and_extract_with_escalation(
         self,
@@ -491,9 +487,9 @@ class ScraperService:
             return ExtractionTier.NONE
 
 
-# =====================================================================
+ 
 # Standalone Verification Suite
-# =====================================================================
+ 
 
 if __name__ == "__main__":
     print("\n--- RUNNING SCRAPER_SERVICE.PY END-TO-END ORCHESTRATION SUITE ---\n")
@@ -573,8 +569,8 @@ if __name__ == "__main__":
         assert len(ads) == 2, f"Expected 2 valid ads (active + expired), got {len(ads)}"
         assert ads[0].is_expired is False
         assert ads[1].is_expired is True
-        print(f"✅ Test 1 (Active Job Ad)  : id={ads[0].job_id} | is_expired={ads[0].is_expired} | title='{ads[0].raw_title}'")
-        print(f"✅ Test 2 (Expired Job Ad) : id={ads[1].job_id} | is_expired={ads[1].is_expired} (PRESERVED!)")
+        print(f"   Test 1 (Active Job Ad)  : id={ads[0].job_id} | is_expired={ads[0].is_expired} | title='{ads[0].raw_title}'")
+        print(f"   Test 2 (Expired Job Ad) : id={ads[1].job_id} | is_expired={ads[1].is_expired} (PRESERVED!)")
 
         # 2. Test Deferred Supervisor ACK Mode (auto_ack=False)
         ledger.register_urls(
@@ -586,12 +582,12 @@ if __name__ == "__main__":
         assert ledger.get_job(leased_ad.job_id).status == JobLedgerStatus.LEASED
         service.ack_job(leased_ad.job_id)
         assert ledger.get_job(leased_ad.job_id).status == JobLedgerStatus.COMPLETED
-        print(f"✅ Test 3 (Supervisor ACK) : Deferred lease -> explicit ACK succeeded for {leased_ad.job_id}")
+        print(f"   Test 3 (Supervisor ACK) : Deferred lease -> explicit ACK succeeded for {leased_ad.job_id}")
 
         # 3. Verify Pipeline Telemetry
         status = service.get_pipeline_status()
-        print(f"✅ Test 4 (Session Metrics): {status['session_metrics']}")
-        print(f"✅ Test 5 (Ledger Status)  : {status['ledger_stats']['by_status']}\n")
+        print(f"   Test 4 (Session Metrics): {status['session_metrics']}")
+        print(f"   Test 5 (Ledger Status)  : {status['ledger_stats']['by_status']}\n")
 
     for suffix in ("", "-wal", "-shm"):
         p = Path(f"{test_db_path}{suffix}")

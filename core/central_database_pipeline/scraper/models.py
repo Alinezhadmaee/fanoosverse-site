@@ -13,7 +13,6 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 try:
@@ -27,10 +26,8 @@ except ImportError:
     logger = logging.getLogger("models")
 
 
-# =====================================================================
+ 
 # Lifecycle Enumerations
-# =====================================================================
-
 class JobLedgerStatus(str, Enum):
     """Transactional states for a job URL inside scraper_ledger.db."""
     PENDING = "PENDING"                         # Discovered by url_seeder, waiting to be leased
@@ -56,15 +53,12 @@ class TransportEngine(str, Enum):
     UNKNOWN = "UNKNOWN"
 
 
-# =====================================================================
+ 
 # URL Normalization & Deterministic Hashing Helpers
-# =====================================================================
-
 TRACKING_QUERY_PARAMS = {
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
     "fbclid", "gclid", "ref", "source"
 }
-
 
 def normalize_job_url(raw_url: str) -> str:
     """
@@ -111,10 +105,8 @@ def generate_deterministic_job_id(platform: str, url: str) -> str:
     return f"{clean_platform}-{url_hash[:12]}"
 
 
-# =====================================================================
+ 
 # 1. State Ledger Schema (state_ledger.py)
-# =====================================================================
-
 class LedgerJobRecord(BaseModel):
     """Represents a single job URL record persisted inside scraper_ledger.db."""
     model_config = ConfigDict(extra="ignore", validate_assignment=True)
@@ -146,10 +138,8 @@ class LedgerJobRecord(BaseModel):
         return data
 
 
-# =====================================================================
+ 
 # 2. HTTP / Browser Transport Schema (transport.py)
-# =====================================================================
-
 class TransportResponse(BaseModel):
     """Encapsulates the network response returned by curl_cffi or Playwright."""
     model_config = ConfigDict(extra="ignore")
@@ -165,10 +155,8 @@ class TransportResponse(BaseModel):
     headers: Dict[str, str] = Field(default_factory=dict)
 
 
-# =====================================================================
+ 
 # 3. Intermediate Extraction Schema (Bridges cascade_extractor.py)
-# =====================================================================
-
 class ExtractedPrimitives(BaseModel):
     """
     Validated Pydantic representation of the raw primitives isolated by cascade_extractor.py.
@@ -200,10 +188,8 @@ class ExtractedPrimitives(BaseModel):
         return cls.model_validate(raw_dict)
 
 
-# =====================================================================
+ 
 # 4. Pre-Flight Quality & Expiration Report Schema (preflight_gate.py)
-# =====================================================================
-
 class PreflightReport(BaseModel):
     """
     Data quality and structural verification report produced by preflight_gate.py.
@@ -233,10 +219,8 @@ class PreflightReport(BaseModel):
     warnings: List[str] = Field(default_factory=list)
 
 
-# =====================================================================
+ 
 # 5. Final Handoff Contract: RawJobAd (To Supervisor & Mani's Agent)
-# =====================================================================
-
 class RawJobAd(BaseModel):
     """
     The final standardized output contract of Ahmadreza Hashemi's Web Scraper pipeline.
@@ -309,11 +293,9 @@ class RawJobAd(BaseModel):
         return self.model_dump_json()
 
 
-# =====================================================================
+ 
 # Standalone Verification Suite
-# =====================================================================
-
-if __name__ == "__main__":
+ if __name__ == "__main__":
     print("\n--- RUNNING MODELS.PY SCHEMA & CONTRACT VERIFICATION ---\n")
 
     # 1. Test URL Normalization & Deterministic Hashing (stripping UTM parameters)

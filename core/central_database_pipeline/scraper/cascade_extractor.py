@@ -38,10 +38,9 @@ except ImportError:
     logger = logging.getLogger("cascade_extractor")
 
 
-# =====================================================================
+ 
 # Custom Exceptions for Scraper Control Flow
-# =====================================================================
-
+ 
 class ExtractionError(Exception):
     """Base exception for all extraction failures."""
     pass
@@ -68,10 +67,8 @@ class UnrenderedSPAError(ExtractionError):
         self.url = url
 
 
-# =====================================================================
+ 
 # Output Contract (Bridges to models.py)
-# =====================================================================
-
 @dataclass
 class ExtractionResult:
     """Standardized output of the 3-tier extraction cascade."""
@@ -91,16 +88,13 @@ class ExtractionResult:
         return has_title and has_text
 
 
-# =====================================================================
+ 
 # Core 3-Tier Cascade Extractor
-# =====================================================================
-
 class CascadeExtractor:
     """
     Resilient 3-tier HTML extractor tuned for Iranian job boards (Jobinja, JobVision,
     IranEstekhdam, Quera, Karboom) with pre-extraction CAPTCHA/WAF/SPA trap detection.
     """
-
     CAPTCHA_DOM_SELECTORS = [
         "div.g-recaptcha",
         "iframe[src*='recaptcha']",
@@ -166,16 +160,14 @@ class CascadeExtractor:
         parser = "lxml" if LXML_AVAILABLE else "html.parser"
         soup = BeautifulSoup(html, parser)
 
-        # -----------------------------------------------------------------
+          
         # STEP 0: Pre-Extraction Security & Trap Guard (CAPTCHA / WAF / SPA)
-        # -----------------------------------------------------------------
         logger.debug(f"{log_ctx} [Step 0] Running DOM security & anti-bot inspection...")
         self._inspect_for_traps(soup, html, url, selectors, log_ctx)
         logger.debug(f"{log_ctx} [Step 0] Passed DOM trap inspection cleanly.")
 
-        # -----------------------------------------------------------------
+          
         # TIER 1: Structured Schema.org/JobPosting (JSON-LD)
-        # -----------------------------------------------------------------
         result.tiers_attempted.append("TIER_1_JSON_LD")
         logger.info(f"{log_ctx} [Tier 1] Attempting schema.org/JobPosting JSON-LD extraction...")
         t1_data = self._extract_tier1_json_ld(soup, log_ctx)
@@ -206,9 +198,8 @@ class CascadeExtractor:
         else:
             logger.info(f"{log_ctx} [Tier 1] No valid JobPosting JSON-LD found. Proceeding to Tier 2.")
 
-        # -----------------------------------------------------------------
+          
         # TIER 2: Declarative CSS / XPath Selectors (from sites_config.yaml)
-        # -----------------------------------------------------------------
         result.tiers_attempted.append("TIER_2_SELECTORS")
         if selectors:
             logger.info(f"{log_ctx} [Tier 2] Attempting declarative CSS/XPath selector extraction...")
@@ -234,9 +225,8 @@ class CascadeExtractor:
         else:
             logger.info(f"{log_ctx} [Tier 2] No platform selectors provided. Skipping directly to Tier 3.")
 
-        # -----------------------------------------------------------------
+          
         # TIER 3: Trafilatura & Heuristic Main-Content Extraction
-        # -----------------------------------------------------------------
         result.tiers_attempted.append("TIER_3_HEURISTIC")
         logger.info(f"{log_ctx} [Tier 3] Attempting heuristic main-content extraction (Trafilatura/DOM)...")
         t3_data = self._extract_tier3_heuristic(soup, html, log_ctx)
@@ -259,10 +249,8 @@ class CascadeExtractor:
         )
         raise ExtractionError(f"All 3 extraction tiers failed to extract content for URL: {url}")
 
-    # =================================================================
+       
     # Step 0: Anti-Bot, CAPTCHA & Unrendered SPA Inspection
-    # =================================================================
-
     def _inspect_for_traps(
         self,
         soup: BeautifulSoup,
@@ -324,11 +312,8 @@ class CascadeExtractor:
                         message=f"Unrendered SPA shell detected ({spa_selector}, inner_len={len(spa_inner_text)})",
                         url=url
                     )
-
-    # =================================================================
+       
     # Tier 1: Schema.org/JobPosting JSON-LD Parser
-    # =================================================================
-
     def _extract_tier1_json_ld(self, soup: BeautifulSoup, log_ctx: str) -> Optional[Dict[str, Optional[str]]]:
         """Finds and parses <script type='application/ld+json'> blocks for JobPosting objects."""
         scripts = soup.find_all("script", attrs={"type": re.compile(r"application/ld\+json", re.I)})
@@ -358,7 +343,6 @@ class CascadeExtractor:
             description = self._clean_html_fragment(
                 job_posting.get("description") or job_posting.get("responsibilities")
             )
-
             return {
                 "raw_title": title,
                 "raw_company": company,
@@ -410,9 +394,9 @@ class CascadeExtractor:
                 return "، ".join(valid_parts) if valid_parts else None
         return None
 
-    # =================================================================
+       
     # Tier 2: Declarative CSS / XPath Selector Extraction
-    # =================================================================
+       
 
     def _extract_tier2_selectors(
         self,
@@ -528,9 +512,9 @@ class CascadeExtractor:
         logger.debug(f"{log_ctx} [Tier 2] No match for field '{field_name}' across {len(selector_list)} selector(s).")
         return None
 
-    # =================================================================
+       
     # Tier 3: Trafilatura & Heuristic Main-Content Fallback
-    # =================================================================
+       
 
     def _extract_tier3_heuristic(
         self,
@@ -591,9 +575,9 @@ class CascadeExtractor:
             }
         return None
 
-    # =================================================================
+       
     # Utility & Cross-Tier Field Merger
-    # =================================================================
+       
 
     def _merge_fields(
         self,
