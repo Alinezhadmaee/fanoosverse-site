@@ -2,3 +2,8 @@ try.py
 *try
 try/
 /try
+.env
+.venv/
+out/
+__pycache__/
+.pytest_cache/
