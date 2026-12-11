@@ -24,7 +24,7 @@ schema as `vdb_payloads.jsonl`).
   It matches short queries such as "senior data engineer, SQL".
 - `text` holds the full ad body, for longer natural-language queries.
 - Salary, location, work_mode, employment_type, seniority and similar fields are
-  exact values. Payload filters in Qdrant (indexed by `load_qdrant.py`) are more
+  exact values. Payload filters in Qdrant are more
   accurate for them than similarity search.
 - Ad length in the sample: median 1,822 characters, maximum 5,875.
 
@@ -55,16 +55,10 @@ client.create_collection(
 )
 ```
 
-The older `ingest_qdrant.py` creates one 768-dim vector and is left unchanged.
-Use the loader in this package instead; it creates the collection above, adds the
-payload indexes and upserts in batches of 50:
-
-```
-python -m core.embedding.load_qdrant --file output/vectors.jsonl --recreate
-python -m core.embedding.load_qdrant --file output/vectors.jsonl --url :memory:   # dry run, no server
-```
-
-Checked on the sample run: 203 sent, 203 stored.
+The older `ingest_qdrant.py` creates one 768-dim vector and is left unchanged;
+it does not match this layout. Point ids and payloads are in the output line
+above, so the vectors can be upserted as they are (`id=point_id`,
+`vector=vectors`, `payload=payload`).
 
 ## Setup and run
 
@@ -132,34 +126,42 @@ Use a new output file for a new batch of ads, or keep the same one to resume.
 
 ## Time and cost report (sample run)
 
-Real API, 203 ads from `main-processed-v3.jsonl`, run in two steps (20 + 183 ads),
-requests are sequential:
+Real API, all 203 ads from `main-processed-v3.jsonl`, one clean run on a fresh
+output file (`--output out/final.jsonl`), requests sequential, 2026-12-10:
 
 | Metric | Value |
 |--------|-------|
-| Ads embedded | 203 |
+| Ads embedded | 203 (0 invalid, 0 skipped) |
 | Requests | 26 (8 ads = 16 texts each) |
 | Tokens (prompt = total) | 191,893 |
-| Time | about 142 s |
-| Tokens per ad (both vectors) | about 945 |
-| Time per ad | about 0.70 s |
+| Time | 383 s (about 6.4 min) |
+| Tokens per ad (both vectors) | 945 |
+| Time per ad | 1.89 s |
+| Cost | about 694 Toman |
 
-Estimate for 100,000 ads: about **94.5 million tokens** and about **19.5 hours**
-(sequential, current settings).
+During this run 5 requests hit a connection error and succeeded on the first retry,
+so the retry logic was exercised on the real API.
+
+Estimate for 100,000 ads (linear in the sample):
+
+| Scope | Tokens | Time (sequential) | Cost (Toman) |
+|-------|--------|-------------------|--------------|
+| 203 ads (measured) | 191,893 | 383 s | about 694 |
+| 100,000 ads | about 94.5 million | about 52 h | about 342,000 |
 
 Pricing (apiex.cloud price page): 3,618 Toman per 1M input tokens; output tokens
 are free (embeddings have no output tokens). It is set in `config.yaml`
 (`cost.price_per_million_tokens`, `cost.currency: IRT`), so the report prints
 the cost automatically.
 
-| Scope | Tokens | Cost (Toman) |
-|-------|--------|--------------|
-| Sample run, 203 ads | 191,893 | about 694 |
-| Estimate, 100,000 ads | about 94.5 million | about 342,000 |
-
-The estimate is linear in the average ad length. A later 3-ad test run gave about
-1,445 tokens per ad (about 145 million tokens, about 523,000 Toman for 100k ads),
-so treat the estimate as 340,000 to 520,000 Toman depending on the ads.
+Notes on the estimate:
+- Tokens and cost depend on the average ad length. An earlier test run gave
+  the same 945 tokens per ad on the full sample; a 3-ad test gave about 1,445, so
+  small samples vary. Expect roughly 340,000 to 520,000 Toman for 100k ads.
+- Time depends mostly on the API and network. Earlier runs measured about 0.7 s
+  per ad (about 19.5 h for 100k); this run measured 1.89 s per ad. Plan for 20 to
+  55 hours with sequential requests. Running several requests in parallel
+  (within `max_requests_per_minute`) is the first thing to do before a full run.
 
 ## Tests
 
@@ -170,8 +172,7 @@ pytest core/embedding/tests
 
 Unit tests use a fake HTTP session and a fake client, so they need no API key
 and make no network calls. They cover text building, retry/backoff, fail-fast
-errors, response validation, resume/skip/update logic, the cost report, text cut
-and the Qdrant loader including the collection size check (in-memory Qdrant).
-18 tests pass.
+errors, response validation, resume/skip/update logic, the cost report and the text cut.
+15 tests pass.
 
 A 3-ad sample of the real output is in `examples/sample_output_3ads.jsonl`.

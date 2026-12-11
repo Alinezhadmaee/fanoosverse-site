@@ -1,3 +1,5 @@
+"""Tests for the text builder: structured text and full text."""
+
 from core.embedding.text_builder import build_full_text, build_structured_text
 
 

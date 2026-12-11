@@ -1,3 +1,5 @@
+"""Tests for the embedding service: batching, resume, updates, text cut and cost report."""
+
 import json
 from types import SimpleNamespace
 

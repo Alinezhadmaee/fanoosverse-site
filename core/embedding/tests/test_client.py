@@ -1,3 +1,5 @@
+"""Tests for the embedding HTTP client: retry, backoff, fail-fast and response checks."""
+
 from types import SimpleNamespace
 
 import pytest
