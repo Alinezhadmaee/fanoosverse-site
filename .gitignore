@@ -7,3 +7,17 @@ try/
 out/
 __pycache__/
 .pytest_cache/
+__pycache__
+/output
+output
+scraper_ledger.db
+/logs
+logs
+starting.txt
+commands.txt
+Commands.txt
+/artifacts
+artifacts
+converted.json
+converter.py
+ignore_starting.txt

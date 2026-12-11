@@ -1,0 +1,117 @@
+# =====================================================================
+# Fanoos Web Scraper - Declarative Platform Configurations (CS & AI Only)
+# =====================================================================
+
+platforms:
+  jobinja:
+      enabled: true
+      base_url: "https://jobinja.ir"
+      discovery_urls:
+        - "https://jobinja.ir/jobs"
+        - "https://jobinja.ir/jobs?&filters%5Bkeywords%5D%5B0%5D=Python"
+        - "https://jobinja.ir/jobs?&filters%5Bkeywords%5D%5B0%5D=AI"
+        - "https://jobinja.ir/jobs?&filters%5Bjob_category%5D%5B0%5D=IT%20%2F%20Software%20%2F%20Web" # (Example of their actual category filter)
+      requires_js: false 
+      rate_limit_seconds: 2.0
+      max_pages_per_seed: 3
+      selectors:
+        job_links:
+          - "a.c-jobListView__titleLink"
+          - "div.o-listView__itemInfo a[href*='/jobs/']"
+          - "a[href*='/jobs/']"
+        title:
+          - "div.c-jobView__titleText h1"
+          - "h1"
+        company:
+          - "h2.c-companyHeader__title"
+          - "div.c-companyHeader__info h2"
+        location:
+          - "//li[contains(@class, 'c-infoBox__item') and .//h4[contains(text(), 'محل کار')]]//span"
+          - "span.c-jobView__location"
+        info_box:
+          - "ul.c-infoBox li.c-infoBox__item"
+        description:
+          - "div.s-jobDesc"
+          - "section.c-jobView__description"
+
+  iranestekhdam:
+      enabled: true
+      base_url: "https://iranestekhdam.ir"
+      discovery_urls:
+        # 1. AI Engineer Category (استخدام مهندس هوش مصنوعی)
+        - "https://iranestekhdam.ir/category/%D8%A7%D8%B3%D8%AA%D8%AE%D8%AF%D8%A7%D9%85-%D9%85%D9%87%D9%86%D8%AF%D8%B3-%D9%87%D9%88%D8%B4-%D9%85%D8%B5%D9%86%D9%88%D8%B9%DB%8C"
+        # 2. Programmer Category (استخدام برنامه نویس)
+        - "https://iranestekhdam.ir/category/%D8%A7%D8%B3%D8%AA%D8%AE%D8%AF%D8%A7%D9%85-%D8%A8%D8%B1%D9%86%D8%A7%D9%85%D9%87-%D9%86%D9%88%DB%8C%D8%B3"
+      requires_js: false
+      rate_limit_seconds: 2.0
+      max_pages_per_seed: 1
+      selectors:
+        job_links:
+          - "li.search-post-item a.d-flex"
+          - "li.search-post-item a"
+        title:
+          - "h1.entry-title"
+          - "article h1"
+          - "h1"
+        company:
+          - "//td[contains(text(), 'نام شرکت')]/following-sibling::td"
+          - "div.company-name"
+        location:
+          - "//td[contains(text(), 'استان') or contains(text(), 'شهر')]/following-sibling::td"
+        info_box:
+          - "table.table-striped tr"
+          - "div.job-meta-box"
+        description:
+          - "div.entry-content"
+          - "article"
+          - "main"
+  jobvision:
+    enabled: true
+    base_url: "https://jobvision.ir"
+    discovery_urls:
+      - "https://jobvision.ir/jobs/category/developer"
+    requires_js: true
+    rate_limit_seconds: 3.5
+    max_pages_per_seed: 2
+    selectors:
+      job_links:
+        - "job-card a[href^='/jobs/']"
+        - "a[href*='/jobs/']"
+      title:
+        - "h1"
+        - "div.job-title"
+      company:
+        - "a[href*='/companies/']"
+        - "div.company-brand"
+      location:
+        - "span.location-text"
+      info_box:
+        - "div.job-properties"
+        - "app-job-specification"
+      description:
+        - "div.job-description"
+        - "app-job-description"
+        - "main"
+
+  quera:
+    enabled: true
+    base_url: "https://quera.org"
+    discovery_urls:
+      - "https://quera.org/magnet/jobs"
+    requires_js: true
+    rate_limit_seconds: 3.0
+    max_pages_per_seed: 2
+    selectors:
+      job_links:
+        - "a[href^='/magnet/jobs/']"
+      title:
+        - "h1"
+      company:
+        - "a[href^='/magnet/companies/']"
+      location:
+        - "//span[contains(text(), 'تهران') or contains(text(), 'دورکاری')]"
+      info_box:
+        - "div.chakra-stack"
+      description:
+        - "main"
+        - "article"
