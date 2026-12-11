@@ -1,4 +1,7 @@
-"""Build the two texts embedded for each job ad."""
+"""Build the two texts embedded for each job ad, and a hash of exactly those texts."""
+
+import hashlib
+import json
 
 # (label, JobAd field) in the order they appear in the structured text.
 STRUCTURED_FIELDS = (
@@ -34,3 +37,13 @@ def build_structured_text(ad: dict) -> str:
 def build_full_text(ad: dict) -> str:
     """The ad text as is (no cleaning)."""
     return _as_text(ad.get("text"))
+
+
+def build_embedding_hash(ad: dict) -> str:
+    """SHA-256 of the two texts that are embedded.
+
+    It changes exactly when a vector would change, so it does not depend on how
+    (or whether) the input provides its own `content_hash`.
+    """
+    data = json.dumps([build_structured_text(ad), build_full_text(ad)], ensure_ascii=False)
+    return hashlib.sha256(data.encode("utf-8")).hexdigest()

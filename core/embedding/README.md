@@ -31,7 +31,7 @@ schema as `vdb_payloads.jsonl`).
 Output line (JSONL):
 
 ```json
-{"point_id": "<uuid5 of document_id>", "content_hash": "...",
+{"point_id": "<uuid5 of document_id>", "embedding_hash": "<sha256 of the two texts>",
  "vectors": {"structured": [4096 floats], "text": [4096 floats]},
  "payload": {<the full ad>}}
 ```
@@ -99,9 +99,22 @@ Use the same model and the same dimension for queries.
 - Response count and vector size are validated.
 - On a final failure the run stops; progress is saved and the next run resumes.
 
+## Input fields and `content_hash`
+
+Only `document_id` and some embeddable text are required. The input
+`content_hash` is **optional**: the service does not read it and it stays in
+the payload unchanged. This works for `main-processed-v3.jsonl` (which has it)
+and for files without it.
+
+Change detection uses `embedding_hash`, a SHA-256 of exactly the two texts that
+are embedded (the structured text and the ad text). It changes only when a
+vector would change. This avoids two problems of relying on an upstream hash:
+a change in `skills_required`, `tools` etc. is not missed when the upstream hash
+covers other fields, and a changed upstream hash alone does not cost an API call.
+
 ## New and updated ads
 
-A state file `<output>.state.jsonl` stores `document_id -> content_hash`.
+A state file `<output>.state.jsonl` stores `document_id -> embedding_hash`.
 
 - Same hash: skipped (no API cost).
 - New `document_id`: embedded and appended.
@@ -110,6 +123,8 @@ A state file `<output>.state.jsonl` stores `document_id -> content_hash`.
 - If the output holds several lines for one `point_id`, the last one wins.
 
 Use a new output file for a new batch of ads, or keep the same one to resume.
+State files written by an older version (key `content_hash`) are not read; start
+from a new output file.
 
 ## Resource use
 
@@ -172,7 +187,9 @@ pytest core/embedding/tests
 
 Unit tests use a fake HTTP session and a fake client, so they need no API key
 and make no network calls. They cover text building, retry/backoff, fail-fast
-errors, response validation, resume/skip/update logic, the cost report and the text cut.
-15 tests pass.
+errors, response validation, resume/skip/update logic, the cost report, the text cut and the optional `content_hash`.
+`tests/test_real_records.py` runs the whole service (with a fake embedding call)
+on 6 real ads from `tests/fixtures/real_ads_6.jsonl`.
+22 tests pass.
 
 A 3-ad sample of the real output is in `examples/sample_output_3ads.jsonl`.

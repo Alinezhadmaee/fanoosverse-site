@@ -23,8 +23,8 @@ def settings(price=None):
                            price_per_million_tokens=price, price_currency="IRT")
 
 
-def ad(i, text="body", h="h1"):
-    return {"document_id": f"d{i}", "content_hash": h, "role_normalized": "Dev", "text": text}
+def ad(i, text="body", **extra):
+    return {"document_id": f"d{i}", "role_normalized": "Dev", "text": text, **extra}
 
 
 def write_input(path, ads, extra=()):
@@ -54,7 +54,7 @@ def test_output_layout_and_batching(tmp_path):
 def test_resume_skips_unchanged_and_reembeds_changed(tmp_path):
     write_input(tmp_path / "in.jsonl", [ad(1), ad(2)])
     run(tmp_path, FakeClient())
-    write_input(tmp_path / "in.jsonl", [ad(1), ad(2, text="new body", h="h2"), ad(3)])
+    write_input(tmp_path / "in.jsonl", [ad(1), ad(2, text="new body"), ad(3)])
     client = FakeClient()
     stats = run(tmp_path, client)
     assert stats.skipped == 1 and stats.embedded == 2
@@ -94,3 +94,30 @@ def test_long_text_is_cut(tmp_path):
     s.max_text_chars = 10
     EmbeddingService(s, client=client).run(tmp_path / "in.jsonl", tmp_path / "o.jsonl")
     assert all(len(t) <= 10 for t in client.calls[0])
+
+
+def test_input_content_hash_is_optional_and_stays_in_payload(tmp_path):
+    write_input(tmp_path / "in.jsonl", [ad(1), ad(2, content_hash="upstream-hash")])
+    stats = run(tmp_path, FakeClient())
+    assert stats.invalid == 0 and stats.embedded == 2
+    recs = {r["payload"]["document_id"]: r for r in read_out(tmp_path)}
+    assert "content_hash" not in recs["d1"]["payload"]
+    assert recs["d2"]["payload"]["content_hash"] == "upstream-hash"
+    assert len(recs["d1"]["embedding_hash"]) == 64
+
+
+def test_structured_change_is_reembedded_even_if_input_hash_is_same(tmp_path):
+    write_input(tmp_path / "in.jsonl", [ad(1, content_hash="same", tools=["SQL"])])
+    run(tmp_path, FakeClient())
+    write_input(tmp_path / "in.jsonl", [ad(1, content_hash="same", tools=["SQL", "dbt"])])
+    stats = run(tmp_path, FakeClient())
+    assert stats.embedded == 1 and stats.skipped == 0
+
+
+def test_changed_input_hash_alone_does_not_cost_a_request(tmp_path):
+    write_input(tmp_path / "in.jsonl", [ad(1, content_hash="a")])
+    run(tmp_path, FakeClient())
+    write_input(tmp_path / "in.jsonl", [ad(1, content_hash="b")])
+    client = FakeClient()
+    stats = run(tmp_path, client)
+    assert stats.skipped == 1 and client.calls == []

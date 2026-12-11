@@ -1,9 +1,10 @@
 """Embed job ads from a JSONL file and write Qdrant-ready vectors to JSONL.
 
 Each ad gets two named vectors: "structured" and "text".
-Output line: {point_id, content_hash, vectors: {...}, payload: <ad>}.
-Resume and updates: a state file stores document_id -> content_hash.
-Unchanged ads are skipped; ads with a new hash are embedded again
+Output line: {point_id, embedding_hash, vectors: {...}, payload: <ad>}.
+Resume and updates: a state file stores document_id -> embedding_hash, a hash of
+the two embedded texts (the input `content_hash` is optional and is not used).
+Unchanged ads are skipped; ads whose texts changed are embedded again
 (same point_id, so Qdrant upsert replaces the old point).
 """
 
@@ -15,7 +16,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .text_builder import build_full_text, build_structured_text
+from .text_builder import build_embedding_hash, build_full_text, build_structured_text
 
 log = logging.getLogger("core.embedding")
 
@@ -63,7 +64,7 @@ class EmbeddingService:
             for line in f:
                 try:
                     rec = json.loads(line)
-                    done[rec["document_id"]] = rec["content_hash"]
+                    done[rec["document_id"]] = rec["embedding_hash"]
                 except (ValueError, KeyError):
                     continue  # truncated last line after a crash
         return done
@@ -92,7 +93,7 @@ class EmbeddingService:
                 if ad is None:
                     stats.invalid += 1
                     continue
-                if done.get(ad["document_id"]) == ad["content_hash"]:
+                if done.get(ad["document_id"]) == build_embedding_hash(ad):
                     stats.skipped += 1
                     continue
                 batch[ad["document_id"]] = ad  # a later duplicate wins
@@ -114,8 +115,8 @@ class EmbeddingService:
         except ValueError:
             log.warning("line %d: invalid JSON, skipped", n)
             return None
-        if not isinstance(ad, dict) or not ad.get("document_id") or not ad.get("content_hash"):
-            log.warning("line %d: missing document_id/content_hash, skipped", n)
+        if not isinstance(ad, dict) or not ad.get("document_id"):
+            log.warning("line %d: missing document_id, skipped", n)
             return None
         if not build_full_text(ad) or not build_structured_text(ad):
             log.warning("line %d (%s): empty text, skipped", n, ad["document_id"])
@@ -144,7 +145,7 @@ class EmbeddingService:
             }
             record = {
                 "point_id": point_id_for(ad["document_id"]),
-                "content_hash": ad["content_hash"],
+                "embedding_hash": build_embedding_hash(ad),
                 "vectors": vectors,
                 "payload": ad,
             }
@@ -153,10 +154,12 @@ class EmbeddingService:
         # State is written after the vectors: a crash in between only repeats work.
         for ad in ads:
             fstate.write(
-                json.dumps({"document_id": ad["document_id"], "content_hash": ad["content_hash"]})
+                json.dumps(
+                    {"document_id": ad["document_id"], "embedding_hash": build_embedding_hash(ad)}
+                )
                 + "\n"
             )
-            done[ad["document_id"]] = ad["content_hash"]
+            done[ad["document_id"]] = build_embedding_hash(ad)
         fstate.flush()
         stats.embedded += len(ads)
 
