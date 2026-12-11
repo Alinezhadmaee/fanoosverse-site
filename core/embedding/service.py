@@ -22,7 +22,7 @@ log = logging.getLogger("core.embedding")
 
 # Order matters: texts are sent as [structured, text] per ad.
 VECTOR_NAMES = ("structured", "text")
-ID_PREFIX = "fanous/job/"
+ID_PREFIX = "fanoos/job/"
 VECTOR_DECIMALS = 6  # keeps the output file small; error is far below 1e-5
 
 
